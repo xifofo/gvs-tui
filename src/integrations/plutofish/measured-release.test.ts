@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { matchMeasuredRelease, measuredReleaseVersion, matchRelease, type ReleaseOption } from './release-selection'
+import { matchMeasuredRelease, measuredReleaseVersion, measuredVersionDraft, matchRelease, type ReleaseOption } from './release-selection'
 import { parseReleaseSpecs, releaseSource, sourceReviewReason } from './release-specs'
 import { completedFilename, type Naming } from '../../lib/name'
 import { publicationVersion } from './publication-version'
@@ -227,4 +227,49 @@ test('DTS 子格式与 Atmos 的各种写法保留在音轨上，旧版本名中
 test('文件名明确写出的普通帧率保留在动态范围与编码之间', () => {
   expect(measuredReleaseVersion(media, 'Show.1080p.YK.WEB-DL.25fps.AVC.mkv', 1).name)
     .toBe('S01.1080p.YOUKU.WEB-DL.SDR.25fps.AVC.AAC.2.0')
+})
+
+const island = 'To.Your.Island.2026.2160p.WEB-DL.DDP2.0.HLG.HFR.H.265-PFWEB.mkv'
+const uhd = (audio: MediaSpecs['audio']): MediaSpecs => ({ status: 'probed', width: 3840, height: 2160, codec: 'hevc', fps: 50, dynamicRange: 'HLG', audio })
+const track = (index: number, codec: string, channels: number, language?: string) => ({ index, codec, channels, ...(language ? { language } : {}) })
+
+test('多音轨：同规格归一或文件名唯一命中后直接自动归类', () => {
+  // 双 DDP 2.0 由探测端归一为 uniform_tracks，截图原文件直接可新建版本。
+  const uniform = uhd({ status: 'confirmed', codec: 'eac3', channels: 2, evidence: 'uniform_tracks', tracks: [track(0, 'eac3', 2, 'chi'), track(1, 'eac3', 2, 'yue')] })
+  const created = matchMeasuredRelease([], uniform, island, { platform: 'TX' })
+  expect(created).toEqual({ canCreate: true, reason: '未匹配到已有版本' })
+  expect(measuredReleaseVersion(uniform, island, undefined, { platform: 'TX' }).name).toContain('.DDP.2.0-PFWEB')
+  // DDP 2.0 + AAC 2.0 不同规格，文件名写 DDP2.0 能唯一对上。
+  const mixed = uhd({ status: 'ambiguous', tracks: [track(0, 'eac3', 2, 'chi'), track(1, 'aac', 2, 'eng')] })
+  expect(matchMeasuredRelease([], mixed, island, { platform: 'TX' }).canCreate).toBe(true)
+  expect(measuredReleaseVersion(mixed, island, undefined, { platform: 'TX' }).name).toContain('.DDP.2.0-PFWEB')
+})
+
+test('多音轨无法消歧时列出全部候选，并同时给出来源缺失原因', () => {
+  const mixed = uhd({ status: 'ambiguous', tracks: [track(0, 'eac3', 2, 'chi'), track(1, 'aac', 2, 'eng')] })
+  const result = matchMeasuredRelease([], mixed, 'To.Your.Island.2026.2160p.WEB-DL.HLG.HFR.H.265-PFWEB.mkv')
+  expect(result.reason).toBe('检测到 2 条音轨，规格不同且无唯一默认轨（#1 DDP 2.0 chi / #2 AAC 2.0 eng），请选择主音轨或目标版本')
+  expect(result.audioChoices?.map(t => t.index)).toEqual([0, 1])
+  expect(result.sourceReason).toContain('平台')
+  expect(result.canCreate).not.toBe(true)
+  // 旧记录没有候选清单时提示重新检测。
+  expect(matchMeasuredRelease([], uhd({ status: 'ambiguous' }), island).reason).toBe('无法确定主音轨，请刷新重新检测或选择版本')
+})
+
+test('媒体缺失项逐项写明，不再统称规格不完整', () => {
+  const base = uhd({ status: 'confirmed', codec: 'eac3', channels: 2 })
+  expect(matchMeasuredRelease([], { ...base, dynamicRange: undefined, fps: undefined }, island).reason)
+    .toBe('媒体信息缺少动态范围（文件缺少色彩标记）、帧率，请确认规格或选择版本')
+  expect(matchMeasuredRelease([], { ...base, audio: undefined }, island).reason).toContain('音轨信息')
+  expect(matchMeasuredRelease([], { status: 'unavailable' }, island).reason).toBe('未能读取媒体信息，请检查文件或刷新重试')
+})
+
+test('以实测为准的新建草稿：忽略文件名差异，但要求规格完整、主音轨确定且来源齐全', () => {
+  const measured = uhd({ status: 'confirmed', codec: 'aac', channels: 2 })
+  // 文件名写 DDP2.0，实测 AAC 2.0：自动归类拦截，人工确认后按实测命名。
+  expect(matchMeasuredRelease([], measured, island, { platform: 'TX' }).reason).toContain('实际媒体')
+  expect(measuredVersionDraft(measured, island, undefined, { platform: 'TX' })?.name).toContain('.AAC.2.0-PFWEB')
+  expect(measuredVersionDraft(measured, island)).toBeUndefined()
+  expect(measuredVersionDraft(uhd({ status: 'ambiguous', tracks: [track(0, 'eac3', 2), track(1, 'aac', 6)] }), 'Show.2160p.TX.WEB-DL.mkv')).toBeUndefined()
+  expect(measuredVersionDraft({ ...measured, fps: undefined }, island, undefined, { platform: 'TX' })).toBeUndefined()
 })
