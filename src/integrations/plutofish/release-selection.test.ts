@@ -139,3 +139,22 @@ test('手动选版列出本作品 S00；普通季不默认匹配特别篇，切�
   expect((await releaseChoices(reader, [draft(3)], preview)).items).toEqual([])
   expect(queried).toEqual([1])
 })
+
+test('芒果预览缺 HDR 与帧率时不当作 SDR、常规帧率排斥已有版本，仍只认唯一命中', () => {
+  const mgtv = 'S01.2160p.MGTV.WEB-DL.HEVC-WF'
+  const hlg = option({ id: firstId, name: 'S01.2160p.MGTV.WEB-DL.HLG.50fps.HEVC.AAC.2.0-WF', resolution: '2160p', dynamicRange: 'HLG' })
+  expect(matchRelease([hlg], mgtv)).toEqual({})
+  const loose = { allowMissingDynamicRange: true, allowMissingFps: true }
+  expect(matchRelease([hlg], mgtv, undefined, loose)).toEqual({ matchedId: firstId, match: 'specs' })
+  // 已知差异（编码、平台）仍排斥；两个候选时不默认选择。
+  expect(matchRelease([option({ ...hlg, name: 'S01.2160p.MGTV.WEB-DL.HLG.50fps.AVC-WF' })], mgtv, undefined, loose)).toEqual({})
+  expect(matchRelease([hlg, option({ ...hlg, id: secondId, name: 'S01.2160p.MGTV.WEB-DL.SDR.HEVC-WF', dynamicRange: 'SDR' })], mgtv, undefined, loose)).toEqual({})
+  // 预览明确写了范围或帧率时不放宽。
+  expect(matchingReleases([hlg], 'S01.2160p.MGTV.WEB-DL.SDR.HEVC-WF', loose)).toEqual([])
+  expect(matchingReleases([hlg], 'S01.2160p.MGTV.WEB-DL.HLG.25fps.HEVC-WF', loose)).toEqual([])
+})
+
+test('强制新版本写入发布清单 forceNew，已有版本不带 forceNew', () => {
+  expect(preparePublication(task(13), connection, 'anime', '0', '', { nonce: 'n1' }).forceNew).toBe(true)
+  expect(preparePublication(task(13), connection, 'anime', '0', '', { existingReleaseId: firstId }).forceNew).toBeUndefined()
+})

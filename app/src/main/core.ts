@@ -1804,7 +1804,9 @@ export class Core {
     const match = [...stem.matchAll(/(?:^|\.)(\d{3,4}p)(?=\.|$)/gi)].at(-1)
     const specs = match ? stem.slice(match.index! + (match[0].startsWith('.') ? 1 : 0)) : `${first.height}p`
     const name = [first.kind === 'movie' ? '' : `S${String(first.season).padStart(2, '0')}`, specs].filter(Boolean).join('.')
-    return releaseChoices(this.plutofish, drafts, name, includeSpecials)
+    // 芒果等目录下载前不知道 HDR 与帧率：预览名缺这两项时不当作 SDR、常规帧率去排斥已有版本，仍只认唯一命中。
+    return releaseChoices(this.plutofish, drafts, name, includeSpecials,
+      { allowMissingDynamicRange: quality.hdr === 'unknown', allowMissingFps: !(Number(quality.fps) > 0) })
   }
 
   /**
@@ -2230,7 +2232,17 @@ export class Core {
     validate()
     this.publications.assertCanRelink(previous.fileKey)
     const task = { ...rec.task, ...(tv ? { season: season!, episode: episode!, outputNaming: { ...rec.task.outputNaming, season: season! } } : {}) }
-    const baseDraft = selected.choice.canEditNumbers ? preparePublication(task, this.plutofish.view(), '', previous.directoryId, previous.directoryPath, undefined, previous.binding.sourceAccount?.id) : previous
+    // 同季改集号仍归入原先选择的版本；改到其他季时原版本不适用，交给上报前核对与服务端续集闸门。
+    // 发布标识优先保持与原任务一致（入队时可能按绑定保留了原标识）。
+    const kept = season === previous.seasonNumber ? previous : undefined
+    const keptRelease = { existingReleaseId: kept?.existingReleaseId, nonce: kept?.forceNew && !kept.existingReleaseId ? randomUUID() : undefined }
+    const relinked = (preserveKey: boolean) => preparePublication(task, this.plutofish.view(), '', previous.directoryId, previous.directoryPath,
+      { ...keptRelease, preserveKey }, previous.binding.sourceAccount?.id)
+    let baseDraft = previous
+    if (selected.choice.canEditNumbers) {
+      baseDraft = relinked(true)
+      if (keptRelease.existingReleaseId && baseDraft.releaseKey !== previous.releaseKey) baseDraft = relinked(false)
+    }
     if (JSON.stringify(baseDraft.binding) !== JSON.stringify(previous.binding)) throw new Error('发布端或源账号已改变，请重新连接原账号后操作')
     const draft = completePublication(baseDraft, selected.choice.path, selected.measured)
     draft.ed2k = undefined; draft.retention = undefined
@@ -2269,7 +2281,9 @@ export class Core {
     if (previous.workTarget.category || previous.progress) throw new Error('此任务已进入上传流程，请使用继续上传')
     if (typeof category !== 'string' || !category) throw new Error('请选择资源分类')
     const draft = completePublication(preparePublication({ ...rec.task, season: previous.seasonNumber ?? rec.task.season,
-      episode: previous.episodeNumber ?? rec.task.episode }, this.plutofish.view(), category, previous.directoryId, previous.directoryPath, undefined, previous.binding.sourceAccount?.id),
+      episode: previous.episodeNumber ?? rec.task.episode }, this.plutofish.view(), category, previous.directoryId, previous.directoryPath,
+      // 补选分类不改版本归属：沿用入队时选择的已有版本或「新建独立版本」。
+      { existingReleaseId: previous.existingReleaseId, nonce: previous.forceNew && !previous.existingReleaseId ? randomUUID() : undefined }, previous.binding.sourceAccount?.id),
       rec.view.output, previous.measured ?? rec.view.completedMedia)
     savePublication(draft)
     rec.task.publication = draft

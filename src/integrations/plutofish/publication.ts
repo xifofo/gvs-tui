@@ -53,7 +53,8 @@ export function preparePublication(task: DlTask, connection: PlutoFishView, cate
   if (release?.nonce) versionIdentity.push({ newRelease: release.nonce })
   const releaseKey = key('gvs-r1', versionIdentity)
   return {
-    schemaVersion: 1, binding, releaseKey, ...(release?.existingReleaseId ? { existingReleaseId: release.existingReleaseId } : {}), fileKey: key('gvs-f1', [releaseKey, task.provider, task.vid, 'video']),
+    schemaVersion: 1, binding, releaseKey, ...(release?.existingReleaseId ? { existingReleaseId: release.existingReleaseId } : {}),
+    ...(release?.nonce ? { forceNew: true } : {}), fileKey: key('gvs-f1', [releaseKey, task.provider, task.vid, 'video']),
     directoryId, directoryPath, workTarget, categoryLabel: option?.label ?? '', naming: { source: sourceTag(task.provider), group: task.group }, title: task.series || task.title, kind: 'video',
     ...(movie ? {} : { seasonNumber: season, episodeNumber: episode, episodeTitle: task.title }),
     output: '', updatedAt: new Date().toISOString(),

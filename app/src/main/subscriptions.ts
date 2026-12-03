@@ -348,7 +348,9 @@ export class SubscriptionManager {
     const probe = await this.deps.probe(d.provider, [ep], sub.accountId)
     const m = pickBest(sub.rules, candidatesOf(probe))
     if (!shouldUpgrade(rec.downloaded!.tier, m)) return ''
-    await this.deps.enqueue({ ...this.request(d, [ep], probe.token, m!.index, m!.audioIds), accountId: sub.accountId })
+    // 洗版沿用订阅记住的版本，规格匹配不到唯一版本时不再要求人工选择或拆出新版本。
+    await this.deps.enqueue({ ...this.request(d, [ep], probe.token, m!.index, m!.audioIds), accountId: sub.accountId,
+      ...(sub.release ? { preferredReleaseId: sub.release.id } : {}) })
     const from = rec.downloaded!.label
     rec.downloaded = { tier: m!.tier, label: m!.label, at: this.now() }
     this.deps.notify(`《${sub.title}》洗版`, `第 ${rec.number} 集 ${from} → ${m!.label}`, sub)
