@@ -1,3 +1,10 @@
+# Working trees use LF on every platform so the PlutoFish Watch publisher snapshot
+# can be synced byte-for-byte from this checkout (core.autocrlf is ignored for text files).
+* text=auto eol=lf
+# cmd.exe batch files keep CRLF.
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
 bin/*.exe binary
 # Preserve verbatim upstream license/build notices, including whitespace.
 bin/licenses/* -whitespace
